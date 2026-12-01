@@ -5,12 +5,13 @@ import { FrameworkGame, getRun, SAVE_KEY } from './game/runtime/game';
 import { challengeDescriptions, createScreenRenderer, type AlchemyNodeId } from './game/runtime/screen';
 import { GameVisuals } from './game/animation/gameVisuals';
 import { CanvasGameRenderer } from './game/animation/canvasVisuals';
+import { setupSaves } from './game/runtime/saveMenu';
 
 const game = FrameworkGame.load();
 const app = document.querySelector<HTMLElement>('#app')!;
 app.innerHTML = `
 <div class="shell">
-  <header class="topbar"><div class="brand"><span class="brand-icon">✳</span><div><strong>ПИОНЕР</strong><small>ПРОТОКОЛ ПРОРЫВА</small></div></div><div class="top-actions"><span id="saved">СОХРАНЕНИЕ</span><button id="debug-grant" class="debug-button" data-action="debug" title="Временно: +10 000 руды и +10 кристаллов">DEBUG +10k / +10</button><button id="reset" class="reset-button">Сбросить прогресс</button><button id="pause" class="icon-button" aria-label="Пауза">Ⅱ</button></div></header>
+  <header class="topbar"><div class="brand"><span class="brand-icon">✳</span><div><strong>ПИОНЕР</strong><small>ПРОТОКОЛ ПРОРЫВА</small></div></div><div class="top-actions"><span id="saved">СОХРАНЕНИЕ</span><button id="save-menu-open" class="small-button">Сохранения</button><button id="debug-grant" class="debug-button" data-action="debug" title="Временно: +10 000 руды и +10 кристаллов">DEBUG +10k / +10</button><button id="debug-breakthrough" class="debug-button" data-action="debug-breakthrough" title="Временно: +100 очков прорыва">DEBUG +100 ⬡</button><button id="reset" class="reset-button">Сбросить прогресс</button><button id="pause" class="icon-button" aria-label="Пауза">Ⅱ</button></div></header>
   <nav class="game-tabs" aria-label="Разделы игры"><button id="tab-breach" class="game-tab active" data-action="tab" data-value="breach">Прорыв</button><button id="tab-alchemy" class="game-tab" data-action="tab" data-value="alchemy"><span class="alchemy-tab-icon">✧</span> Алхимия</button></nav>
   <div id="breach-view" class="layout"><main class="main-column"><div class="section-heading"><div><span class="eyebrow">АВТОНОМНАЯ ЭКСПЕДИЦИЯ</span><h1>Прорыв сквозь породу</h1></div><span class="live-badge"><i></i> СИГНАЛ АКТИВЕН</span></div>
     <section class="map-card"><div class="map-top"><div><span class="eyebrow">КВАДРАТ</span><strong id="layer">1 / 50</strong></div><div class="map-top-right"><span class="eyebrow">ОСТАЛОСЬ КАМНЕЙ</span><strong id="remaining">—</strong></div></div>
@@ -63,13 +64,14 @@ function render(): void {
   const run = getRun(game.bus.read());
   const dialogueStage = run.postChallenge4DialogueStage;
   const dialogueId = run.voidDialogueId;
+  postChallenge4Overlay.classList.toggle('story-finale', dialogueId === 'spectrum.approach');
   const dialogueLines = dialogueId && dialogueId !== 'postChallenge4'
     ? game.config.presentation.voidUnlocks[dialogueId]?.lines ?? []
     : dialogueId === 'postChallenge4' ? game.config.presentation.postChallenge4.lines : [];
   if (dialogueId !== overlayDialogueId) {
     overlayDialogueId = dialogueId;
     if (dialogueId !== null) {
-      postChallenge4Overlay.querySelector('.void-dialog')!.innerHTML = dialogueLines.map((line, i) => `<p data-dialog-line="${i}">${line}</p>`).join('');
+      postChallenge4Overlay.querySelector('.void-dialog')!.innerHTML = dialogueLines.map((line, i) => `<p data-dialog-line="${i}"${dialogueId === 'spectrum.approach' && i === 13 ? ' class="story-whisper"' : ''}>${line}</p>`).join('');
       postChallenge4Stage = 0;
     }
   }
@@ -79,7 +81,7 @@ function render(): void {
     postChallenge4Overlay.classList.remove('hidden', 'fading');
   }
   postChallenge4Stage = dialogueStage;
-  postChallenge4Overlay.querySelectorAll<HTMLElement>('[data-dialog-line]').forEach((line, i) => line.classList.toggle('visible', dialogueStage >= i + 1));
+  postChallenge4Overlay.querySelectorAll<HTMLElement>('[data-dialog-line]').forEach((line, i) => line.classList.toggle('visible', dialogueId === 'spectrum.approach' ? dialogueStage === i + 1 : dialogueStage >= i + 1));
   el('breach-view').classList.toggle('hidden', activeTab !== 'breach');
   el('alchemy-view').classList.toggle('hidden', activeTab !== 'alchemy');
   el('tab-breach').classList.toggle('active', activeTab === 'breach');
@@ -98,6 +100,7 @@ function activateButton(target: HTMLButtonElement): void {
   if (action === 'equip') game.equip(value);
   if (action === 'upgrade') game.buyUpgrade(value);
   if (action === 'debug') game.debugGrantResources();
+  if (action === 'debug-breakthrough') game.debugGrantBreakthrough();
   if (action === 'combo') game.toggleCombo();
   if (action === 'artifact') game.buyArtifact();
   if (action === 'recipe') game.toggleRecipe(value);
@@ -132,6 +135,7 @@ app.addEventListener('click', event => {
 canvas.addEventListener('pointerdown', () => game.bus.invoke('gameplay', { type: 'click', payload: null }));
 window.addEventListener('keydown', event => {
   if (event.repeat) return;
+  if (document.querySelector('dialog[open]')) return;
   if (event.key === 'Escape' && selectedChallenge !== null) { selectedChallenge = null; render(); return; }
   if (event.key.toLowerCase() === 'p' || event.key === 'Escape') { game.bus.setPaused(!game.bus.read().paused); render(); }
 });
@@ -139,6 +143,7 @@ let last = performance.now(), rendered = 0, saved = 0;
 // Во время сброса прогресса автосохранение отключено: reload порождает pagehide,
 // который иначе запишет старое состояние обратно сразу после removeItem.
 let resetting = false;
+setupSaves(game, () => { resetting = true; });
 let lastWall = Date.now();
 let backgroundTimer: number | null = null;
 // Догон по настенным часам: вкладка в фоне не получает rAF, поэтому время симулируем отдельно.

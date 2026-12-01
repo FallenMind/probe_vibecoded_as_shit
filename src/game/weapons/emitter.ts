@@ -1,4 +1,4 @@
-import type { WeaponContext } from '../core/contracts';
+import type { WeaponContext, WeaponResult } from '../core/contracts';
 import type { DeepReadonly, TileState } from '../core/model';
 import { BaseWeapon } from './base';
 
@@ -6,6 +6,28 @@ export class Emitter extends BaseWeapon {
   readonly id = 'emitter';
   readonly control = 'autonomous' as const;
   protected readonly delivery = 'beam' as const;
+  private targetId: string | undefined;
+  private targetClock = 0;
+  tick(context: WeaponContext): WeaponResult {
+    const runtime = { ...context.runtime };
+    const result: WeaponResult = { runtime, movement: null, attacks: [] };
+    if (!this.config.enabled || !runtime.enabled || !context.character.enabled || context.seconds <= 0) return result;
+    this.targetClock -= context.seconds;
+    let target = context.tiles.find(tile => tile.id === this.targetId && tile.health > 0 && tile.mapId === context.character.mapId);
+    if (!target || this.targetClock <= 0) {
+      target = this.selectTarget(context);
+      this.targetId = target?.id;
+      this.targetClock = Math.max(0.1, this.config.beam.retargetSeconds);
+    }
+    if (!target) return result;
+    const speed = context.resolveStat?.(context.character.attackSpeed, ['character.attackSpeed', 'weapon.attackSpeed', 'weapon.emitter.attackSpeed']) ?? context.character.attackSpeed;
+    const plan = this.createPlan(context, target, false, speed);
+    const factor = context.seconds * Math.max(0, speed) / this.config.attackIntervalSeconds;
+    plan.direct.damage *= factor;
+    for (const area of plan.splash) area.damage *= factor;
+    result.attacks.push(plan);
+    return result;
+  }
   protected selectTarget(context: WeaponContext): DeepReadonly<TileState> | undefined {
     const tiles = context.tiles.filter(tile => tile.mapId === context.character.mapId && tile.health > 0);
     if (!tiles.length) return undefined;

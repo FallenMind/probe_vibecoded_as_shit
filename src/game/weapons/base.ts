@@ -103,10 +103,10 @@ export abstract class BaseWeapon implements Weapon {
       ? context.resolveStat?.(0, ['weapon.fists.combo.splash.radius']) ?? 0
       : 0;
     const fistComboRadius = Number.isFinite(rawFistComboRadius) ? Math.max(0, rawFistComboRadius) : 0;
-    const extraRadius = Number.isFinite(c.combo.extraRadius) ? Math.max(0, c.combo.extraRadius) : 0;
-    const radius = combo && this.id === 'fists'
+    const extraRadius = Number.isFinite(c.combo.extraRadius) ? c.combo.extraRadius : 0;
+    const radius = Math.max(0, combo && this.id === 'fists'
       ? extraRadius + fistComboRadius
-      : areaRadius + (combo ? extraRadius : 0);
+      : areaRadius + (combo ? extraRadius : 0));
     const penetration = context.resolveStat?.(c.armorPenetration, ['weapon.armorPenetration', `weapon.${this.id}.armorPenetration`]) ?? c.armorPenetration;
     const elementalPenetration = context.resolveStat?.(c.elementalPenetration, [`weapon.${this.id}.elementalPenetration`]) ?? c.elementalPenetration;
     const shape = this.splashShape(combo);

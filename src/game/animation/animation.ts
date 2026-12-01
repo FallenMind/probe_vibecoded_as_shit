@@ -1,6 +1,7 @@
 /** Поза не зависит от Phaser и может применяться к спрайту любым визуализатором. */
 export interface AnimationPose { x: number; y: number; rotation: number; scaleX: number; scaleY: number; alpha: number }
-export interface AnimationKeyframe { at: number; pose: AnimationPose }
+export type AnimationEasing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
+export interface AnimationKeyframe { at: number; pose: AnimationPose; easing?: AnimationEasing }
 export interface AnimationTarget { applyPose(pose: Readonly<AnimationPose>): void }
 
 const poseKeys: readonly (keyof AnimationPose)[] = ['x', 'y', 'rotation', 'scaleX', 'scaleY', 'alpha'];
@@ -23,7 +24,9 @@ export class AnimationClip {
     if (endIndex <= 0) return { ...this.keyframes[0].pose };
     const from = this.keyframes[endIndex - 1];
     const to = this.keyframes[endIndex];
-    const fraction = (t - from.at) / (to.at - from.at);
+    const raw = (t - from.at) / (to.at - from.at);
+    const fraction = to.easing === 'ease-in' ? raw * raw : to.easing === 'ease-out' ? 1 - (1 - raw) ** 2
+      : to.easing === 'ease-in-out' ? raw * raw * (3 - 2 * raw) : raw;
     const result = { ...from.pose };
     for (const key of poseKeys) result[key] = from.pose[key] + (to.pose[key] - from.pose[key]) * fraction;
     return result;

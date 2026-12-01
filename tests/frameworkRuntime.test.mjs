@@ -355,6 +355,79 @@ test('камни испытания 3 прочны как на последне�
   assert.ok(Math.abs(regenerated.maxHealth - expected) < 1e-6, `возрождённый камень ${regenerated.maxHealth} != ${expected}`);
 });
 
+test('испытание 4 восстанавливает камни с прочностью текущей карты', () => {
+  for (const layer of [0, 5, 16, 35, 48]) for (const shatter of [false, true]) {
+    const game = new FrameworkGame();
+    game.bus.update(s => {
+      const run = getRun(s); run.challenge = 4; run.layer = layer;
+      if (shatter) s.upgradeLevels['infinity.stone-shatter'] = 1;
+    });
+    game.gameplay.makeMap(game.bus);
+    const original = Object.values(game.bus.read().tiles)[0];
+    const expected = original.maxHealth;
+    game.bus.update(s => { delete s.tiles[original.id]; s.tileRevision++; });
+    game.gameplay.regenerate(game.bus, 0.05);
+    const restored = game.bus.read().tiles[original.id];
+    assert.ok(restored, `слой ${layer + 1}: камень должен восстановиться`);
+    assert.equal(restored.maxHealth, expected, `слой ${layer + 1}, раскол ${shatter}`);
+    assert.equal(restored.health, expected);
+  }
+});
+
+test('вулканизация включается сразу после покупки разрешения', () => {
+  const game = new FrameworkGame(), run = getRun(game.bus.read());
+  run.furthest = 45; run.challengeDone['3'] = true;
+  game.bus.update(s => { s.resources.ore.amount = 100000; s.resources.water.amount = 200; s.resources.water.capacity = 1000; });
+  assert.equal(game.buyUpgrade('alchemy.vulcanization-unlock'), true);
+  assert.equal(game.toggleRecipe('vulcanization'), true);
+  assert.equal(game.bus.read().moduleData['alchemy.vulcanization'].enabled, true);
+});
+
+test('диалоги пустоты запускаются после покупки и ожидают своей очереди', () => {
+  const game = new FrameworkGame(), run = getRun(game.bus.read());
+  run.challengeDone = { '1': true, '2': true, '3': true, '4': true };
+  game.bus.update(s => { s.upgradeLevels['cycle.5'] = 1; s.resources.air.amount = 200; s.resources.air.capacity = 1000; s.resources.crystals.amount = 1000; s.resources.breakthrough.amount = 100; });
+  game.advance(1);
+  assert.equal(run.voidDialogueId, null);
+  game.markFractureSeen('earth');
+  assert.equal(run.voidDialogueId, null);
+  assert.equal(game.buyUpgrade('infinity.breakthrough'), true);
+  assert.equal(run.voidDialogueId, 'infinity.breakthrough');
+  assert.equal(game.buyUpgrade('fracture.earth'), true);
+  assert.deepEqual(run.voidDialogueQueue, ['fracture.earth']);
+  for (let i = 0; i < 16; i++) game.advance(1);
+  assert.equal(run.voidDialogueId, 'fracture.earth');
+});
+
+test('сцена Спектра запускается после покупки и сохраняет текущую реплику', () => {
+  const game = new FrameworkGame(), run = getRun(game.bus.read());
+  run.challengeDone = { '1': true, '2': true, '3': true, '4': true };
+  game.bus.update(s => {
+    for (const id of ['infinity.radius', 'infinity.stone-shatter', 'infinity.breakthrough', 'infinity.space-folding']) s.upgradeLevels[id] = 1;
+    for (const [id, amount] of Object.entries({ crystals: 1000, earth: 10000, water: 1000, air: 1000, fire: 1000 })) {
+      s.resources[id].capacity = null; s.resources[id].amount = amount;
+    }
+  });
+  assert.equal(game.buyUpgrade('spectrum.approach'), true);
+  assert.equal(run.voidDialogueId, 'spectrum.approach');
+  game.advance(1);
+  assert.equal(game.save(), true);
+  const restored = getRun(FrameworkGame.load().bus.read());
+  assert.equal(restored.voidDialogueId, 'spectrum.approach');
+  assert.equal(restored.postChallenge4DialogueStage, run.postChallenge4DialogueStage);
+});
+
+test('стоимость множителя и изломов использует обновлённые цены очков', () => {
+  const game = new FrameworkGame();
+  for (const [level, expected] of [[1, 10], [2, 100], [3, 1000]]) {
+    game.bus.update(s => { s.upgradeLevels['infinity.breakthrough'] = level; });
+    assert.equal(game.upgradeCost('infinity.breakthrough').breakthrough, expected);
+  }
+  for (const [element, expected] of [['earth', 1], ['water', 5], ['air', 12], ['fire', 54]]) {
+    assert.equal(game.upgradeCost(`fracture.${element}`).breakthrough, expected);
+  }
+});
+
 test('старое сохранение каркаса получает значения новых алхимических переключателей', () => {
   const game = new FrameworkGame();
   assert.equal(game.save(), true);

@@ -43,7 +43,7 @@ export class DeliveryModule implements GameModule {
     if (!plan.direct || !Array.isArray(plan.splash)) return false;
     if (plan.combo && plan.dashDistance > 0 && (plan.weaponId === 'pick' || plan.weaponId === 'spear')) {
       const from = { ...bus.read().characters[plan.characterId]!.position };
-      const moved = bus.invoke('movement', { type: 'dash', payload: { characterId: plan.characterId, destination: plan.direct.point, distance: plan.dashDistance } });
+      const moved = bus.invoke('movement', { type: 'dash', payload: { characterId: plan.characterId, destination: plan.direct.point, distance: plan.weaponId === 'spear' ? Math.hypot(plan.direct.point.x - from.x, plan.direct.point.y - from.y) : plan.dashDistance } });
       const position = bus.read().characters[plan.characterId]?.position;
       if (moved && position) plan = { ...plan, origin: { ...position }, splash: plan.splash.map(area => area.shape === 'path'
         ? { ...area, center: { ...position }, path: { from, to: { ...position } } }

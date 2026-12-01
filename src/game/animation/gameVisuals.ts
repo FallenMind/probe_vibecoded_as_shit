@@ -4,17 +4,20 @@ import type { GameEvent, Point, TileState } from '../core/model';
 import type { StateBus } from '../core/stateBus';
 import { AnimationClip, AnimationPlayer, type AnimationPose } from './animation';
 
-export interface AttackVisual { actor: string; weapon: string; origin: Point; target: Point; combo: boolean; player: AnimationPlayer }
+export interface AttackVisual { actor: string; weapon: string; origin: Point; target: Point; combo: boolean; player: AnimationPlayer; fast?: boolean; idleSeconds?: number }
 export interface DashVisual { actor: string; from: Point; to: Point; player: AnimationPlayer }
 export interface ImpactVisual { position: Point; kind: string; radius?: number; player: AnimationPlayer }
 export interface ResetVisualSnapshot { origin: Point; tiles: readonly TileState[] }
 export interface TransitionVisual { kind: 'reset' | 'boundary-return' | 'complete' | 'challenge-enter' | 'challenge-exit' | 'layer' | 'compress' | 'charge'; player: AnimationPlayer; snapshot?: ResetVisualSnapshot; boundaryCount?: number }
 
 const pose = (x = 0, y = 0, rotation = 0, scaleX = 1, scaleY = 1, alpha = 1): AnimationPose => ({ x, y, rotation, scaleX, scaleY, alpha });
-const frames = (weapon: string, combo: boolean) => {
-  if (weapon === 'pick') return [{ at: 0, pose: pose(0, 0, -1.3) }, { at: combo ? 0.65 : 0.35, pose: pose(-0.12, -0.12, -1.65) }, { at: 1, pose: pose(0.3, 0, 0.65) }];
-  if (weapon === 'spear') return [{ at: 0, pose: pose(0, 0, 0) }, { at: combo ? 0.7 : 0.5, pose: pose(0, 0, Math.PI * 2) }, { at: 1, pose: pose(0.3, 0, Math.PI * 4) }];
-  return [{ at: 0, pose: pose() }, { at: 0.4, pose: pose(0.55, 0, 0.12, 1.12, 1.12) }, { at: 1, pose: pose() }];
+const frames = (weapon: string, combo: boolean, fast = false): ConstructorParameters<typeof AnimationClip>[2] => {
+  if (fast && !combo && weapon === 'pick') return [{ at: 0, pose: pose(0, 0, -1.3) }, { at: 0.45, pose: pose(0.32, 0, 0.65), easing: 'ease-in' }, { at: 1, pose: pose(0, 0, -1.3), easing: 'ease-out' }];
+  if (fast && !combo && weapon === 'spear') return [{ at: 0, pose: pose() }, { at: 1, pose: pose(0, 0, Math.PI * 2) }];
+  if (fast && !combo && weapon === 'fists') return [{ at: 0, pose: pose(-0.15) }, { at: 0.5, pose: pose(0.55, 0, 0.12, 1.12, 1.12), easing: 'ease-out' }, { at: 1, pose: pose(-0.15), easing: 'ease-in' }];
+  if (weapon === 'pick') return [{ at: 0, pose: pose(0, 0, -1.3) }, { at: combo ? 0.65 : 0.35, pose: pose(-0.12, -0.12, -1.65), easing: 'ease-out' }, { at: 1, pose: pose(0.3, 0, 0.65), easing: 'ease-in' }];
+  if (weapon === 'spear') return [{ at: 0, pose: pose(0, 0, 0) }, { at: combo ? 0.7 : 0.5, pose: pose(0, 0, Math.PI * 2), easing: 'ease-in' }, { at: 1, pose: pose(0.3, 0, Math.PI * 4), easing: 'ease-out' }];
+  return [{ at: 0, pose: pose() }, { at: 0.4, pose: pose(0.55, 0, 0.12, 1.12, 1.12), easing: 'ease-out' }, { at: 1, pose: pose(), easing: 'ease-in-out' }];
 };
 
 /** Только визуальное состояние: игровые события не откладываются и не сохраняются в сейв. */
@@ -45,7 +48,7 @@ export class GameVisuals {
     if (this.bus.read().paused) return;
     const dt = seconds * Math.max(0, this.config.presentation.animationSpeed);
     this.elapsed += dt;
-    for (const [id, visual] of this.attacks) { visual.player.tick(dt); if (visual.player.finished) this.attacks.delete(id); }
+    for (const [id, visual] of this.attacks) { visual.player.tick(dt); if (visual.fast) visual.idleSeconds = (visual.idleSeconds ?? 0) + dt; if (visual.player.finished || (visual.fast && (visual.idleSeconds ?? 0) > 0.25)) this.attacks.delete(id); }
     for (const [id, visual] of this.dashes) { visual.player.tick(dt); if (visual.player.finished) this.dashes.delete(id); }
     for (const visual of this.impacts) visual.player.tick(dt);
     this.impacts = this.impacts.filter(visual => !visual.player.finished);
@@ -88,11 +91,15 @@ export class GameVisuals {
       const actor = this.bus.read().characters[attack.characterId];
       const speed = this.bus.query('upgrades', { type: 'stat', payload: { base: actor?.attackSpeed ?? 1, keys: ['character.attackSpeed', `weapon.${attack.weaponId}.attackSpeed`] } });
       const duration = Math.max(0.08, (attack.combo ? config.animation.chargedSeconds : config.animation.swingSeconds) / Math.max(0.1, typeof speed === 'number' ? speed : 1));
+      const fast = (this.bus.read().upgradeLevels[`${attack.weaponId}.speed`] ?? 0) >= 5 && !attack.combo;
+      const key = `${attack.characterId}:${attack.weaponId}`;
+      const previous = this.attacks.get(key);
+      if (fast && previous?.fast) { previous.origin = { ...attack.origin }; previous.target = { ...attack.direct.point }; previous.idleSeconds = 0; return; }
       this.latestWeapon.set(attack.characterId, attack.weaponId);
       if (['fists', 'pick', 'spear', 'bombarda'].includes(attack.weaponId)) this.targets.set(attack.characterId, { ...attack.direct.point });
-      this.attacks.set(`${attack.characterId}:${attack.weaponId}`, { actor: attack.characterId, weapon: attack.weaponId,
+      this.attacks.set(key, { actor: attack.characterId, weapon: attack.weaponId,
         origin: { ...attack.origin }, target: { ...attack.direct.point }, combo: attack.combo,
-        player: this.player(`attack:${attack.weaponId}`, duration, frames(attack.weaponId, attack.combo)) });
+        fast, idleSeconds: 0, player: new AnimationPlayer(new AnimationClip(`attack:${attack.weaponId}`, fast ? Math.max(0.2, duration) : duration, frames(attack.weaponId, attack.combo, fast), fast)) });
     } else if (event.type === 'movement.requested') {
       const value = event.payload as { characterId: string; destination: Point };
       this.targets.set(value.characterId, { ...value.destination });

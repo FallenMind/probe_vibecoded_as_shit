@@ -173,3 +173,16 @@ footer { display: flex; justify-content: space-between; margin-top: 28px; paddin
 @media (max-width: 950px) { .shell { padding: 0 18px 30px; }.layout { grid-template-columns: minmax(0, 1fr); }.sidebar { width: 100%; }.section-heading { align-items: start; }.live-badge { margin-top: 7px; } }
 @media (max-width: 760px) { .cycle-grid { grid-template-columns: 1fr; } }
 @media (max-width: 520px) { .shell { padding-inline: 12px; }.topbar { height: 70px; }.top-actions #save-status, .live-badge { display: none; }.layout { padding-top: 22px; gap: 20px; }.sidebar { padding: 17px; }.map-top { padding: 16px 15px 6px; }.map-bottom { flex-wrap: wrap; padding: 10px 15px 15px; }.map-key { font-size: 8px; margin-right: 7px; }.below-map { flex-direction: column; gap: 5px; }.resources { gap: 4px; }.resource { padding: 8px 5px; }.resource small { font-size: 7px; }.cycle-shop { padding: 12px; }.cycle-group-items { grid-template-columns: 1fr; }.cycle-upgrade { min-height: 88px; } }
+
+.saves-dialog { width: min(760px, 94vw); max-height: 90vh; overflow: auto; border: 1px solid #526b70; border-radius: 12px; background: #162b32; color: #e9efe9; padding: 22px; }
+.saves-dialog::backdrop { background: #071319cc; }
+.saves-dialog p { color: #b4c4c0; font-size: 13px; }
+.saves-header { display: flex; align-items: center; justify-content: space-between; }
+.saves-header h2 { margin: 0; }
+.saves-dialog textarea { width: 100%; min-height: 85px; resize: vertical; color: #e9efe9; background: #0c1c22; border: 1px solid #526b70; border-radius: 6px; padding: 8px; }
+.saves-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.saves-dialog button { background: #354c50; color: #eff2e5; border: 1px solid #607a79; border-radius: 6px; padding: 7px 9px; cursor: pointer; }
+.saves-dialog button:disabled { opacity: .4; cursor: default; }
+.saves-slots { display: grid; gap: 5px; }
+.save-slot { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 7px; background: #203940; border-radius: 6px; }
+.save-slot span { flex: 1 1 180px; font-size: 12px; }

@@ -1,3 +1,4 @@
+import { STORY_DIALOGUES } from '../story/dialogues';
 import type { FrameworkConfig, WeaponConfig } from './schema';
 
 /** Настраиваемый баланс работающей версии каркаса. */
@@ -25,7 +26,7 @@ export const DEFAULT_CONFIG: FrameworkConfig = {
     hardMineralFirstLayer: 2, elementalMineralFirstLayer: 19, elementalMineralFullLayer: 29,
     bossEveryLayers: 5, firstBossHealthMultiplier: 2, bossHealthMultiplier: 3, bossTimeSeconds: 60, boundaryEnabled: true, boundarySpeed: 1,
     outsideBoundaryLayer: 50, outsideBoundarySeconds: 10, extendedLayers: 100, boundaryGateHealthMultiplier: 4, foldingHealthMultiplier: 1.5,
-    compressorEnabled: true, compressorRemainingFraction: 0.05, compressorUnlockLayer: 40, compressorCost: 150000, finalChargeSeconds: 5, stoneShatterFactor: 0.5 },
+    compressorEnabled: true, compressorRemainingFraction: 0.075, compressorUnlockLayer: 40, compressorCost: 50000, finalChargeSeconds: 5, stoneShatterFactor: 0.5 },
   characters: { maxCount: 8, baseMovementSpeed: 2.5, baseAttackSpeed: 1, spawnX: 12, spawnY: 25 },
   movement: { strategy: 'nearest', stopDistance: 1, retargetSeconds: 0.25, diagonal: true, collision: true },
   weapons: {
@@ -61,16 +62,12 @@ export const DEFAULT_CONFIG: FrameworkConfig = {
   input: { clickBufferCapacity: 100, clickGainPerPress: 10, clickFlatDecayPerSecond: 3, clickFractionDecayPerSecond: 0.4, clickSpeedMidpoint: 0.5, clickSpeedMultiplierMidpoint: 1.3, clickSpeedMultiplierFull: 1.5, emitterSpeedMaxBonus: 0.75 },
   artifacts: { enabled: true, adjacentMaps: 1, neighborhoodRadius: 2, isolationMultiplier: 4, tickSeconds: 1 },
   challenges: {
-    one: { enabled: true, width: 50, height: 50, timeLimitSeconds: 60, stoneHealthMultiplier: 4, regenerationFractionPerSecond: 0, allowSplash: true, allowArtifacts: true },
+    one: { enabled: true, width: 50, height: 50, timeLimitSeconds: 60, stoneHealthMultiplier: 1, regenerationFractionPerSecond: 0, allowSplash: true, allowArtifacts: true },
     two: { enabled: true, width: 20, height: 20, timeLimitSeconds: 30, stoneHealthMultiplier: 4, regenerationFractionPerSecond: 0, allowSplash: false, allowArtifacts: false },
     three: { enabled: true, width: 50, height: 50, timeLimitSeconds: null, stoneHealthMultiplier: 1, regenerationFractionPerSecond: 0.3, allowSplash: true, allowArtifacts: true },
     four: { enabled: true, width: 25, height: 25, timeLimitSeconds: null, stoneHealthMultiplier: 3, stoneHealthMaxMultiplier: 4, regenerationFractionPerSecond: 0.05, allowSplash: true, allowArtifacts: true },
   },
   presentation: { showDamage: true, showPredictions: true, animationSpeed: 1, particlesEnabled: true, palettesEnabled: true,
-    postChallenge4: { lines: ['Ох, каков же это ад.', 'Почему я в этом убожеском цикле?'], secondsPerLine: 2.4, fadeSeconds: 0.7 },
-    voidUnlocks: {
-      'infinity.radius': { lines: ['Старый контур прорыва отвечает на накопленные очки.', 'Между ударами открывается новая амплитуда.'] },
-      'infinity.stone-shatter': { lines: ['В резервуаре воды остался след, которому не принадлежит ни одна стихия.', 'Пустота проступает сквозь породу и ослабляет её.'] },
-    } },
+    ...STORY_DIALOGUES },
   saving: { enabled: true, autosaveSeconds: 5, schemaVersion: 1 },
 };

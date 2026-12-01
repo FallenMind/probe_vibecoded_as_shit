@@ -74,6 +74,9 @@
 }
 
 .void-dialog p.visible { opacity: 1; transform: translateY(0); }
+.story-finale .void-dialog p:not(.visible) { display: none; }
+.story-finale .void-dialog p { font-size: clamp(20px, 3vw, 34px); line-height: 1.45; }
+.story-finale .void-dialog p.story-whisper { font-size: clamp(13px, 1.5vw, 18px); font-weight: 400; }
 
 @media (prefers-reduced-motion: reduce) {
   .void-effect, .challenge-card.attention { animation: none; }

@@ -1,5 +1,6 @@
 import { createDraftFramework } from '../bootstrap';
 import { DEFAULT_CONFIG } from '../config/defaults';
+import { parseGameState, serializeGameState } from './saveCodec';
 import type { FrameworkConfig } from '../config/schema';
 import type { GameModule, StateAccess } from '../core/contracts';
 import { EARTH_MARKED_TAG, type GameCommand, type GameState, type ResourceAmounts, type TileState } from '../core/model';
@@ -22,12 +23,12 @@ export interface NativeRun {
   boundaryReturnRemaining: number;
   fractureSeen: Record<string, boolean>; fistsSacrificed: boolean;
   stimpackRemaining: number; postChallenge4Pending: boolean; postChallenge4DialogueStage: number; postChallenge4DialogueRemaining: number;
-  voidDialogueId: string | null; voidUnlockSeen: Record<string, boolean>;
+  voidDialogueId: string | null; voidUnlockSeen: Record<string, boolean>; voidDialogueQueue: string[];
   backup: { maps: GameState['maps']; tiles: GameState['tiles']; characters: GameState['characters']; resources: GameState['resources']; layer: number; boss: number; boundary: number | null } | null;
 }
 export const equipment = [
   { id: 'fists', name: 'Кулаки', cost: 0, layer: 0, kind: 'melee' },
-  { id: 'pick', name: 'Кремниевая кирка', cost: 750, layer: 3, kind: 'melee' },
+  { id: 'pick', name: 'Кремниевая кирка', cost: 750, layer: 1, kind: 'melee' },
   { id: 'spear', name: 'Копьё', cost: 15000, layer: 25, kind: 'melee' },
   { id: 'bombarda', name: 'Бомбарда', cost: 75000, layer: 50, kind: 'melee' },
   { id: 'needle', name: 'Игломёт', cost: 150, layer: 1, kind: 'ranged' },
@@ -64,10 +65,10 @@ export const cycleUpgradeItems = [
   { id: 'cycle.16', group: 4, name: 'Наследие цикла', description: 'Стоимость повторяемых улучшений −3%.', cost: 250 },
 ] as const;
 export const fractureItems = [
-  { id: 'fracture.earth', element: 'earth', index: 0, capacity: 20000, requires: '' },
-  { id: 'fracture.water', element: 'water', index: 1, capacity: 2000, requires: 'fracture.earth' },
-  { id: 'fracture.air', element: 'air', index: 2, capacity: 2000, requires: 'fracture.water' },
-  { id: 'fracture.fire', element: 'fire', index: 3, capacity: 2000, requires: 'fracture.air' },
+  { id: 'fracture.earth', element: 'earth', index: 0, points: 1, capacity: 20000, requires: '' },
+  { id: 'fracture.water', element: 'water', index: 1, points: 5, capacity: 2000, requires: 'fracture.earth' },
+  { id: 'fracture.air', element: 'air', index: 2, points: 12, capacity: 2000, requires: 'fracture.water' },
+  { id: 'fracture.fire', element: 'fire', index: 3, points: 54, capacity: 2000, requires: 'fracture.air' },
 ] as const;
 export const allChallengesDone = (run: { challengeDone: Record<string, boolean> }): boolean => [1, 2, 3, 4].every(id => run.challengeDone[String(id)]);
 const fractureElementName = (element: string): string => ({ earth: 'Земли', water: 'Воды', air: 'Воздуха', fire: 'Огня' })[element] ?? element;
@@ -149,7 +150,7 @@ const upgrades = (config: FrameworkConfig) => [
   new RepeatableUpgrade({ id: 'cycle.expansion', name: 'Расширение карты', description: 'Увеличивает сторону карты при следующем забеге.',
     maxLevel: 3, baseCost: { breakthrough: 1 }, costMultiplier: 2, requiresUpgrades: {}, requiresResources: {}, tags: ['cycle'],
     effects: [{ type: 'stat', key: 'world.expansion', stage: 'baseFlat', value: 1 }] }),
-  new OneTimeUpgrade({ id: 'spatial.compressor', name: 'Пространственный сжиматель', description: 'Пропускает зачищенный на 95% слой.',
+  new OneTimeUpgrade({ id: 'spatial.compressor', name: 'Пространственный сжиматель', description: `Пропускает слой, когда осталось не более ${config.world.compressorRemainingFraction * 100}% камней.`,
     baseCost: { ore: config.world.compressorCost }, costMultiplier: 1, requiresUpgrades: {}, requiresResources: {}, tags: ['world', 'compressor'],
     effects: [{ type: 'stat', key: 'world.compressor', stage: 'baseFlat', value: 1 }] }),
   ...cycleUpgradeItems.map(item => new OneTimeUpgrade({ id: item.id, name: item.name, description: item.description, baseCost: { breakthrough: item.cost }, costMultiplier: 1,
@@ -177,7 +178,7 @@ const upgrades = (config: FrameworkConfig) => [
     priceHandler: ({ level }): ResourceAmounts => {
       if (level === 0) return { air: 200, crystals: 200 };
       const targetLevel = level + 1;
-      return { air: 1000, crystals: 200 * targetLevel, breakthrough: 10 ** targetLevel };
+      return { air: 1000, crystals: 200 * targetLevel, breakthrough: 10 ** (targetLevel - 1) };
     },
     effects: [{ type: 'stat', key: 'progression.breakthrough', stage: 'outputMult', value: 2 }] }),
   new RepeatableUpgrade({ id: 'infinity.space-folding', name: 'Складывание пространства', description: 'Прочность породы ×1,5 за уровень; зачистка переносит через вдвое больше слоёв за уровень. Уровни: ×2, ×4, ×8 и ×16; максимум IV.',
@@ -191,7 +192,7 @@ const upgrades = (config: FrameworkConfig) => [
     baseCost: voidUpgradeCosts['infinity.stone-shatter'], costMultiplier: 1, requiresUpgrades: { 'cycle.7': 1 }, requiresResources: {}, tags: ['infinity', 'void'], effects: [] }),
   ...fractureItems.map(item => new OneTimeUpgrade({ id: item.id, name: `Излом ${fractureElementName(item.element)}`,
     description: `Сломанный лимит: вместимость ${fractureElementName(item.element)} вырастает до ${item.capacity.toLocaleString('ru-RU')}.`,
-    baseCost: { crystals: 50 * 2 ** item.index, breakthrough: 2 * 3 ** item.index }, costMultiplier: 1,
+    baseCost: { crystals: 50 * 2 ** item.index, breakthrough: item.points }, costMultiplier: 1,
     requiresUpgrades: item.requires ? { [item.requires]: 1 } : {}, requiresResources: {}, tags: ['fracture', 'void', item.element],
     effects: [{ type: 'stat' as const, key: `alchemy.${item.element}.capacity`, stage: 'baseFlat' as const, value: item.capacity - (config.alchemy.resources[item.element].capacity ?? 0) }] })),
 ];
@@ -203,7 +204,7 @@ function freshRun(): NativeRun {
     endChargeDuration: 0, boundaryChargeTargetLayer: null, boundaryReturnRemaining: 0, stimpackRemaining: 0,
     fractureSeen: {}, fistsSacrificed: false,
     postChallenge4Pending: false, postChallenge4DialogueStage: 0, postChallenge4DialogueRemaining: 0,
-    voidDialogueId: null, voidUnlockSeen: {}, backup: null };
+    voidDialogueId: null, voidUnlockSeen: {}, voidDialogueQueue: [], backup: null };
 }
 export function getRun(state: { readonly moduleData: Readonly<Record<string, unknown>> }): NativeRun { return state.moduleData.run as NativeRun; }
 function isCycleActive(state: {
@@ -219,7 +220,8 @@ function voidUnlockRequirementsMet(state: Pick<GameState, 'upgradeLevels'>, run:
   if (!allChallengesDone(run)) return false;
   if (id === 'infinity.radius') return (state.upgradeLevels['cycle.3'] ?? 0) > 0;
   if (id === 'infinity.stone-shatter') return (state.upgradeLevels['cycle.7'] ?? 0) > 0;
-  if (id === 'infinity.breakthrough' || id === 'infinity.space-folding') return true;
+  if (id === 'infinity.space-folding') return (state.upgradeLevels['cycle.1'] ?? 0) > 0;
+  if (id === 'infinity.breakthrough') return (state.upgradeLevels['cycle.5'] ?? 0) > 0;
   return false;
 }
 function scaledValue(base: number, increment: number, fraction: number, steps: number): number {
@@ -275,7 +277,7 @@ class NativeGameplay implements GameModule {
     if ((s.upgradeLevels['alchemy.water1'] ?? 0) > 0 || savedWaterCapacity > baseWaterCapacity) run.unlocked.water = true;
     run.fractureSeen ??= {}; run.fistsSacrificed ??= false;
     run.postChallenge4Pending ??= false; run.postChallenge4DialogueStage ??= 0; run.postChallenge4DialogueRemaining ??= 0;
-    run.voidDialogueId ??= run.postChallenge4DialogueStage > 0 ? 'postChallenge4' : null; run.voidUnlockSeen ??= {};
+    run.voidDialogueId ??= run.postChallenge4DialogueStage > 0 ? 'postChallenge4' : null; run.voidUnlockSeen ??= {}; run.voidDialogueQueue ??= [];
     if (!run.challenge && run.layer >= this.config.world.outsideBoundaryLayer && (s.upgradeLevels['infinity.breakthrough'] ?? 0) >= 2
       && (run.boundary === null || run.boundary > this.config.world.outsideBoundarySeconds)) run.boundary = this.config.world.outsideBoundarySeconds;
   }); this.ensureBoundaryGate(bus); }
@@ -350,15 +352,10 @@ class NativeGameplay implements GameModule {
     const map = Object.values(bus.read().maps)[0];
     if (!map) return;
     bus.update(s => {
-      if (!run.voidDialogueId) {
-        const newlyRevealed = ['infinity.radius', 'infinity.stone-shatter'].find(id =>
-          !run.voidUnlockSeen[id] && voidUnlockRequirementsMet(s, run, id));
-        if (newlyRevealed) {
-          run.voidUnlockSeen[newlyRevealed] = true;
-          run.voidDialogueId = newlyRevealed;
-          run.postChallenge4DialogueStage = 1;
-          run.postChallenge4DialogueRemaining = this.config.presentation.postChallenge4.secondsPerLine;
-        }
+      if (!run.voidDialogueId && run.voidDialogueQueue.length) {
+        run.voidDialogueId = run.voidDialogueQueue.shift()!;
+        run.postChallenge4DialogueStage = 1;
+        run.postChallenge4DialogueRemaining = Math.max(this.config.presentation.postChallenge4.secondsPerLine, (this.config.presentation.voidUnlocks[run.voidDialogueId]?.lines[0]?.length ?? 0) / 18);
       }
       if (run.postChallenge4DialogueStage > 0) {
         run.postChallenge4DialogueRemaining = Math.max(0, run.postChallenge4DialogueRemaining - seconds);
@@ -366,7 +363,11 @@ class NativeGameplay implements GameModule {
           const lines = (run.voidDialogueId && run.voidDialogueId !== 'postChallenge4'
             ? this.config.presentation.voidUnlocks[run.voidDialogueId]?.lines
             : this.config.presentation.postChallenge4.lines)?.length ?? 0;
-          if (run.postChallenge4DialogueStage < lines) { run.postChallenge4DialogueStage++; run.postChallenge4DialogueRemaining = this.config.presentation.postChallenge4.secondsPerLine; }
+          if (run.postChallenge4DialogueStage < lines) {
+            run.postChallenge4DialogueStage++;
+            const line = run.voidDialogueId && run.voidDialogueId !== 'postChallenge4' ? this.config.presentation.voidUnlocks[run.voidDialogueId]?.lines[run.postChallenge4DialogueStage - 1] : this.config.presentation.postChallenge4.lines[run.postChallenge4DialogueStage - 1];
+            run.postChallenge4DialogueRemaining = Math.max(this.config.presentation.postChallenge4.secondsPerLine, (line?.length ?? 0) / 18);
+          }
           else { run.postChallenge4DialogueStage = 0; run.postChallenge4Pending = false; run.voidDialogueId = null; }
         }
       }
@@ -581,6 +582,13 @@ class NativeGameplay implements GameModule {
     const progress = Math.min(1, Math.max(0, layer / (this.config.world.layers - 1)));
     return min + (max - min) * progress;
   }
+  challengeStoneHealth(challenge: number, layer: number, stoneShatter: boolean): number {
+    const c = this.config.world;
+    const steps = Math.floor((challenge === 3 ? c.layers - 1 : layer) / c.hpGrowthEveryLayers);
+    let health = challenge === 1 ? 88.54 : scaledValue(c.stoneHealth, c.hpGrowthLinear, c.hpGrowthFraction, steps);
+    if (layer >= c.bossEveryLayers && layer < c.layers - 1 && layer % c.bossEveryLayers < c.postBossCompensationLayers) health *= c.postBossHealthMultiplier;
+    return health * this.challengeHealthMultiplier(challenge, layer) * (stoneShatter ? c.stoneShatterFactor : 1);
+  }
   makeMap(bus: StateAccess, visualKind: 'layer' | 'complete' = 'layer'): void {
     const run = getRun(bus.read());
     const c = this.config.world;
@@ -612,11 +620,12 @@ class NativeGameplay implements GameModule {
       const hard = !challenge && !elemental && run.layer >= c.hardMineralFirstLayer && stoneTextureNoise(nx, ny, c.hardMineralSeed) > hardThreshold;
       const actualKind = elemental ? 'elemental' : hard ? 'hard' : 'stone';
       const actualBase = actualKind === 'hard' ? c.hardHealth : actualKind === 'elemental' ? c.elementalHealth : c.stoneHealth;
-      let hp = scaledValue(actualBase, c.hpGrowthLinear, c.hpGrowthFraction, growthSteps);
-      if (afterBoss) hp *= c.postBossHealthMultiplier;
-      if (boss && !bossSealLifted) hp *= (run.layer + 1 === c.bossEveryLayers ? c.firstBossHealthMultiplier : c.bossHealthMultiplier);
-      hp *= challenge ? this.challengeHealthMultiplier(challenge, run.layer) : foldingFactor;
-      hp *= shatterFactor;
+      let hp = challenge ? this.challengeStoneHealth(challenge, run.layer, stoneShatter) : scaledValue(actualBase, c.hpGrowthLinear, c.hpGrowthFraction, growthSteps);
+      if (!challenge) {
+        if (afterBoss) hp *= c.postBossHealthMultiplier;
+        if (boss && !bossSealLifted) hp *= (run.layer + 1 === c.bossEveryLayers ? c.firstBossHealthMultiplier : c.bossHealthMultiplier);
+        hp *= foldingFactor * shatterFactor;
+      }
       const tileId = `${id}:${x}:${y}`;
       tiles[tileId] = { id: tileId, mapId: id, position: { x, y }, kind: actualKind, health: hp, maxHealth: hp, armor: actualKind === 'hard' ? 1 - c.hardSplashMultiplier : 0, tags: [] };
     }
@@ -649,17 +658,16 @@ class NativeGameplay implements GameModule {
     const missing: { x: number; y: number }[] = [];
     for (let y = 0; y < map.height; y++) for (let x = 0; x < map.width; x++) if (!state.tiles[`${map.id}:${x}:${y}`]) missing.push({ x, y });
     const count = Math.min(missing.length, Math.ceil(map.width * map.height * fraction));
-    const challenge3Health = scaledValue(this.config.world.stoneHealth, this.config.world.hpGrowthLinear, this.config.world.hpGrowthFraction,
-      Math.floor((this.config.world.layers - 1) / this.config.world.hpGrowthEveryLayers));
+    const run = getRun(state);
+    const stoneShatter = (state.upgradeLevels['infinity.stone-shatter'] ?? 0) > 0 && state.upgradeEnabled['infinity.stone-shatter'] !== false;
+    const regeneratedHealth = this.challengeStoneHealth(run.challenge, run.layer, stoneShatter);
     const added: { mapId: string; tileId: string; position: { x: number; y: number } }[] = [];
     bus.update(s => {
       for (let i = 0; i < count; i++) {
         const index = i + Math.floor(Math.random() * (missing.length - i));
         [missing[i], missing[index]] = [missing[index], missing[i]];
         const point = missing[i], id = `${map.id}:${point.x}:${point.y}`;
-        const run = getRun(s);
-        const health = run.challenge === 3 ? challenge3Health
-          : this.config.world.stoneHealth * this.challengeHealthMultiplier(run.challenge, run.layer);
+        const health = regeneratedHealth;
         s.tiles[id] = { id, mapId: map.id, position: point, kind: 'stone', health, maxHealth: health, armor: 0, tags: [] };
         added.push({ mapId: map.id, tileId: id, position: { ...point } });
       }
@@ -715,7 +723,7 @@ class NativeGameplay implements GameModule {
       if (run.postChallenge4Pending && allChallengesDone(run)) {
         run.postChallenge4Pending = false;
         run.postChallenge4DialogueStage = 1;
-        run.postChallenge4DialogueRemaining = this.config.presentation.postChallenge4.secondsPerLine;
+        run.postChallenge4DialogueRemaining = Math.max(this.config.presentation.postChallenge4.secondsPerLine, this.config.presentation.postChallenge4.lines[0].length / 18);
         run.voidDialogueId = 'postChallenge4';
       }
     }
@@ -904,15 +912,19 @@ export class FrameworkGame {
   static load(): FrameworkGame {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
-      const data = raw ? JSON.parse(raw) as GameState : undefined;
+      const data = raw ? parseGameState(raw) : undefined;
       if (data?.version === 1 && data.resources && data.characters && data.maps && data.tiles && data.moduleData?.run) return new FrameworkGame(data);
     } catch { /* Повреждённое сохранение не мешает новой игре. */ }
     return new FrameworkGame();
   }
-  save(): boolean { try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.bus.snapshot())); return true; } catch { return false; } }
+  save(): boolean { try { localStorage.setItem(SAVE_KEY, serializeGameState(this.bus.snapshot())); return true; } catch { return false; } }
   debugGrantResources(): boolean {
     if (this.bus.read().paused) return false;
     return this.bus.exchange({}, { ore: 10000, crystals: 10 });
+  }
+  debugGrantBreakthrough(): boolean {
+    if (this.bus.read().paused) return false;
+    return this.bus.exchange({}, { breakthrough: 100 });
   }
   advance(seconds: number): void {
     if (!Number.isFinite(seconds) || seconds <= 0) return;
@@ -967,6 +979,7 @@ export class FrameworkGame {
     if (bought && id === 'fists.combo') this.bus.update(s => { const fists = s.characters.main?.weaponStates.fists; if (fists) fists.comboEnabled = true; });
     if (bought && id === 'fists.splash') this.config.weapons.fists.area.shape = 'circle';
     if (bought && id === 'infinity.breakthrough' && (this.bus.read().upgradeLevels[id] ?? 0) >= 2) this.gameplay.ensureBoundaryGate(this.bus);
+    if (bought) this.queueVoidDialogue(id);
     return bought;
   }
   canRevealVoidUpgrade(id: string): boolean {
@@ -1006,6 +1019,7 @@ export class FrameworkGame {
     if (id === 'water' && !run.unlocked.water) return false;
     if (id === 'air' && !run.challengeDone['1']) return false;
     if ((id === 'fire' || id === 'vulcanization' || id === 'decomposition') && !run.challengeDone['3']) return false;
+    this.bus.invoke('alchemy-gates', { type: 'refresh', payload: null });
     const key = `alchemy.${id}`, data = this.bus.read().moduleData[key] as { enabled?: boolean } | undefined;
     return !!data && this.bus.invoke(key, { type: 'set-enabled', payload: !data.enabled });
   }
@@ -1022,6 +1036,21 @@ export class FrameworkGame {
     const run = getRun(this.bus.read());
     if (run.fractureSeen[element]) return false;
     this.bus.update(s => { (s.moduleData.run as NativeRun).fractureSeen[element] = true; });
+    return true;
+  }
+  private queueVoidDialogue(id: string): boolean {
+    const run = getRun(this.bus.read()), state = this.bus.read();
+    if (run.voidUnlockSeen[id] || !this.config.presentation.voidUnlocks[id] || !allChallengesDone(run)) return false;
+    if (id.startsWith('infinity.') && !voidUnlockRequirementsMet(state, run, id)) return false;
+    this.bus.update(s => {
+      const current = getRun(s);
+      current.voidUnlockSeen[id] = true;
+      if (current.voidDialogueId) current.voidDialogueQueue.push(id);
+      else {
+        current.voidDialogueId = id; current.postChallenge4DialogueStage = 1;
+        current.postChallenge4DialogueRemaining = Math.max(this.config.presentation.postChallenge4.secondsPerLine, this.config.presentation.voidUnlocks[id].lines[0].length / 18);
+      }
+    });
     return true;
   }
 }

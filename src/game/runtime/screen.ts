@@ -60,6 +60,7 @@ export function createScreenRenderer(game: FrameworkGame): (selected: AlchemyNod
     byId('paused').classList.toggle('hidden', !s.paused);
     byId('pause').textContent = s.paused ? '▶' : 'Ⅱ';
     byId('debug-grant').toggleAttribute('disabled', s.paused);
+    byId('debug-breakthrough').toggleAttribute('disabled', s.paused);
     const cycle15 = game.bus.query('upgrades', { type: 'status', payload: 'cycle.15' }) as { active?: boolean } | undefined;
     const clickBufferCapacity = game.config.input.clickBufferCapacity * (cycle15?.active ? 1.1 : 1);
     const clickBufferFill = Math.min(1, Math.max(0, run.clicks / clickBufferCapacity));
@@ -102,7 +103,7 @@ export function createScreenRenderer(game: FrameworkGame): (selected: AlchemyNod
     const general = upgradeItems.filter(item => item.id === 'movement.speed' || item.id === 'penetration').map(upgradeTile).join('');
     const artifact = run.unlocked.artifact || run.furthest < Math.max(0, 25 - 10) ? '' : tile('artifact', '', icon.artifact, 'Эхо пустоты', 'Откроется после 25-го квадрата. Наносит слабый урон камням; изолированные камни получают больше урона.', '5 ✦', s.paused || run.furthest < 25 || s.resources.crystals.amount < 5);
     const compressorPreview = Math.max(0, game.config.world.compressorUnlockLayer - 10);
-    const compressor = run.furthest < compressorPreview || s.upgradeLevels['spatial.compressor'] ? '' : tile('upgrade', 'spatial.compressor', '⦿', 'Пространственный сжиматель', `Откроется после ${game.config.world.compressorUnlockLayer}-го квадрата. Переносит дальше, когда осталось не более 5% камней.`, `${format(game.config.world.compressorCost)} ◆`, s.paused || (!!run.challenge && run.challenge !== 4) || run.furthest < game.config.world.compressorUnlockLayer || s.resources.ore.amount < game.config.world.compressorCost);
+    const compressor = run.furthest < compressorPreview || s.upgradeLevels['spatial.compressor'] ? '' : tile('upgrade', 'spatial.compressor', '⦿', 'Пространственный сжиматель', `Откроется после ${game.config.world.compressorUnlockLayer}-го квадрата. Переносит дальше, когда осталось не более ${game.config.world.compressorRemainingFraction * 100}% камней.`, `${format(game.config.world.compressorCost)} ◆`, s.paused || (!!run.challenge && run.challenge !== 4) || run.furthest < game.config.world.compressorUnlockLayer || s.resources.ore.amount < game.config.world.compressorCost);
     const challengesDone = allChallengesDone(run);
     const fracturePhase = challengesDone;
     const fracturePending = (element: string) => fracturePhase && !s.upgradeLevels[`fracture.${element}`] && !run.fractureSeen[element];
@@ -182,14 +183,16 @@ export function createScreenRenderer(game: FrameworkGame): (selected: AlchemyNod
       const title = id === 'infinity.breakthrough' ? 'Множитель очков прорыва' : 'Складывание пространства';
       const description = id === 'infinity.breakthrough'
         ? level === 0 ? 'Первый уровень: 200 Воздуха и 200 кристаллов. Со II уровня открывает квадраты 51–100 на 10 секунд.'
-          : `Удваивает очки прорыва за цикл. Следующий уровень также требует 1 000 Воздуха, ${format(200 * (level + 1))} кристаллов и ${format(10 ** (level + 1))} очков прорыва.`
+          : `Удваивает очки прорыва за цикл. Следующий уровень также требует 1 000 Воздуха, ${format(200 * (level + 1))} кристаллов и ${format(10 ** level)} очков прорыва.`
         : `${level === 0 ? 'Первый уровень дополнительно забирает улучшения кулаков. ' : ''}Прочность породы ×${game.config.world.foldingHealthMultiplier} за уровень; прыжок ×2 за уровень. ${level < 3 ? 'На III уровне граница ломается вдвое быстрее.' : 'Граница ломается вдвое быстрее.'}`;
       return `<button class="cycle-upgrade void-effect" data-action="upgrade" data-value="${id}" ${s.paused || maxed || sacrifice || !affordable || (id === 'infinity.space-folding' && !!run.challenge) ? 'disabled' : ''}><strong>${title} · ${level}/${maxLevel}</strong><small>${description}</small><span class="price">${costText}</span></button>`;
     };
     const cycles = [1, 2, 3, 4].map(group => {
-      const pathCard = group === 1 ? repeatablePathCard('infinity.space-folding') : group === 2 ? repeatablePathCard('infinity.breakthrough') : '';
+      const pathCard = ''; 
       const cards = cycleUpgradeItems.filter(item => item.group === group).map(item => {
       const level = s.upgradeLevels[item.id] ?? 0, price = item.cost, maxed = level >= 1;
+      if (item.id === 'cycle.1' && game.canRevealVoidUpgrade('infinity.space-folding')) return repeatablePathCard('infinity.space-folding');
+      if (item.id === 'cycle.5' && game.canRevealVoidUpgrade('infinity.breakthrough')) return repeatablePathCard('infinity.breakthrough');
       if (item.id === 'cycle.3' && game.canRevealVoidUpgrade('infinity.radius')) {
         const specialCost = game.upgradeCost('infinity.radius') ?? {}, affordable = Object.entries(specialCost).every(([resource, amount]) => (s.resources[resource]?.amount ?? 0) >= amount);
         const costText = Object.entries(specialCost).map(([resource, amount]) => `${format(amount)} ${costLabels[resource] ?? resource}`).join(' · ');
@@ -275,7 +278,7 @@ export function createScreenRenderer(game: FrameworkGame): (selected: AlchemyNod
     const fireSpeedUpgrade = selectedAlchemy === 'fire' && run.challengeDone['3']
       ? `<button class="alchemy-upgrade" data-action="upgrade" data-value="alchemy.fire-speed" ${s.paused || fireSpeedLevel >= 10 || s.resources.fire.amount < fireSpeedCost ? 'disabled' : ''}>Ускоритель Огня · ${fireSpeedLevel}/10 · ×1,5 · ${format(fireSpeedCost)} Огня</button>` : '';
     const fractureUpgrades = fracturePhase ? fractureItems.filter(item => item.element === selectedAlchemy && !s.upgradeLevels[item.id]).map(item => {
-      const crystals = 50 * 2 ** item.index, points = 2 * 3 ** item.index;
+      const crystals = 50 * 2 ** item.index, points = item.points;
       const previous = !item.requires || (s.upgradeLevels[item.requires] ?? 0) > 0;
       const affordable = s.resources.crystals.amount >= crystals && s.resources.breakthrough.amount >= points;
       return `<button class="alchemy-upgrade void-effect" data-action="upgrade" data-value="${item.id}" ${s.paused || !previous || !affordable ? 'disabled' : ''}>Излом ${labels[item.element]} · ${format(crystals)} кристаллов + ${format(points)} ⬡</button>`;
