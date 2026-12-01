@@ -16,6 +16,13 @@ const FIRST_SQUARE_KEY = 'pioneer-analytics-first-square-v1';
 const WATER_UNLOCKED_KEY = 'pioneer-analytics-water-unlocked-v1';
 const WATER_ATTEMPT_KEY = 'pioneer-analytics-water-attempt-v1';
 const METRIKA_ID = Number(import.meta.env.VITE_YANDEX_METRIKA_ID);
+const GOALS = {
+  first_square_cleared: '711996443',
+  water_unlocked: '711996464',
+  attempt_started: '711996465',
+  attempt_ended: '711996487',
+  upgrade_purchased: '711996511',
+} as const;
 const metrikaWindow = window as Window & { ym?: YandexMetrika & { a?: unknown[][] } };
 
 function persistentId(key: string): string {
@@ -30,9 +37,9 @@ function persistentId(key: string): string {
   }
 }
 
-function sendGoal(goal: string, params: MetricEvent = {}): void {
+function sendGoal(goal: keyof typeof GOALS, params: MetricEvent = {}): void {
   if (!Number.isSafeInteger(METRIKA_ID) || METRIKA_ID <= 0 || !metrikaWindow.ym) return;
-  metrikaWindow.ym(METRIKA_ID, 'reachGoal', goal, {
+  metrikaWindow.ym(METRIKA_ID, 'reachGoal', GOALS[goal], {
     game_version: VERSION,
     player_id: persistentId(PLAYER_ID_KEY),
     attempt_id: persistentId(ATTEMPT_ID_KEY),
@@ -109,12 +116,12 @@ export function setupAnalytics(game: FrameworkGame): void {
   game.bus.subscribe(event => {
     if (event.type === 'run.visual-transition' && event.source === 'gameplay' && typeof event.payload === 'object' && event.payload !== null) {
       const payload = event.payload as { kind?: string; won?: boolean; challenge?: number };
-      if (payload.kind === 'boundary-return') {
+      if (payload.kind === 'boundary-return' || payload.kind === 'reset') {
         sendGoal('attempt_ended', {
           square: getRun(game.bus.read()).furthest + 1,
           phase: getRun(game.bus.read()).challenge || 'normal',
           duration_seconds: Math.round((Date.now() - attemptStartedAt) / 1000),
-          outcome: payload.kind === 'boundary-return' ? 'boundary_reset' : 'reset',
+          outcome: payload.kind === 'boundary-return' ? 'boundary_reset' : 'boss_timeout_reset',
           score: Math.floor(game.bus.read().resources.breakthrough.amount),
         });
         startAttempt('restart');
