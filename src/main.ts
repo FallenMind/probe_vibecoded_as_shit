@@ -6,8 +6,10 @@ import { challengeDescriptions, createScreenRenderer, type AlchemyNodeId } from 
 import { GameVisuals } from './game/animation/gameVisuals';
 import { CanvasGameRenderer } from './game/animation/canvasVisuals';
 import { setupSaves } from './game/runtime/saveMenu';
+import { setupAnalytics, trackPurchase } from './game/runtime/analytics';
 
 const game = FrameworkGame.load();
+setupAnalytics(game);
 const app = document.querySelector<HTMLElement>('#app')!;
 app.innerHTML = `
 <div class="shell">
@@ -97,14 +99,14 @@ function activateButton(target: HTMLButtonElement): void {
   const action = target.dataset.action, value = target.dataset.value ?? '';
   if (action === 'tab' && (value === 'breach' || value === 'alchemy')) activeTab = value;
   if (action === 'alchemy-node' && ['earth', 'water', 'air', 'fire'].includes(value)) { selectedAlchemy = value as AlchemyNodeId; game.markFractureSeen(value); }
-  if (action === 'equip') game.equip(value);
-  if (action === 'upgrade') game.buyUpgrade(value);
+  if (action === 'equip' && game.equip(value)) trackPurchase('weapon', value, game);
+  if (action === 'upgrade' && game.buyUpgrade(value)) trackPurchase('upgrade', value, game);
   if (action === 'debug') game.debugGrantResources();
   if (action === 'debug-breakthrough') game.debugGrantBreakthrough();
   if (action === 'combo') game.toggleCombo();
   if (action === 'artifact') game.buyArtifact();
   if (action === 'recipe') game.toggleRecipe(value);
-  if (action === 'unlock-water') game.unlockWater();
+  if (action === 'unlock-water' && game.unlockWater()) trackPurchase('upgrade', 'alchemy.water-unlock', game);
   if (action === 'earth') game.bus.invoke('gameplay', { type: 'earth-buff', payload: null });
   if (action === 'elementalization') game.bus.invoke('gameplay', { type: 'elementalization', payload: null });
   if (action === 'crystal-flow') game.bus.invoke('gameplay', { type: 'crystal-flow', payload: null });
@@ -117,7 +119,15 @@ function activateButton(target: HTMLButtonElement): void {
   if (target.id === 'challenge-start' && selectedChallenge !== null && game.enterChallenge(selectedChallenge)) selectedChallenge = null;
   if (target.id === 'mine') game.bus.invoke('gameplay', { type: 'click', payload: null });
   if (target.id === 'pause') game.bus.setPaused(!game.bus.read().paused);
-  if (target.id === 'reset' && confirm('Сбросить сохранение нового режима?')) { resetting = true; localStorage.removeItem(SAVE_KEY); location.reload(); }
+  if (target.id === 'reset' && confirm('Сбросить сохранение нового режима?')) {
+    const run = getRun(game.bus.read());
+    window.dispatchEvent(new CustomEvent('pioneer:attempt-ended', { detail: {
+      outcome: 'manual_reset', square: run.furthest + 1, phase: run.challenge || 'normal',
+      score: Math.floor(game.bus.read().resources.breakthrough.amount), duration_seconds: 0,
+    } }));
+    window.dispatchEvent(new Event('pioneer:attempt-restart'));
+    resetting = true; localStorage.removeItem(SAVE_KEY); location.reload();
+  }
   render();
 }
 app.addEventListener('pointerdown', event => {

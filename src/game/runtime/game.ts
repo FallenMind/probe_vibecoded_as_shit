@@ -740,7 +740,7 @@ class NativeGameplay implements GameModule {
       run.challenge = 0; run.challengeTime = 0; run.stimpackRemaining = 0; run.backup = null;
     });
     run.message = won ? `Испытание ${number} пройдено.` : `Испытание ${number} не пройдено.`;
-    bus.emit({ type: 'run.visual-transition', source: this.id, payload: { kind: 'challenge-exit' } });
+    bus.emit({ type: 'run.visual-transition', source: this.id, payload: { kind: 'challenge-exit', won, challenge: number } });
   }
 }
 
